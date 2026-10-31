@@ -179,12 +179,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   /// Manual counterpart to the home screen's automatic prompt (see
-  /// [PreferencesService.shouldShowRatePrompt]) - requests the same native
-  /// review flow on demand, and marks it rated so the automatic prompt
-  /// doesn't also nag afterwards.
-  Future<void> _rateApp(WidgetRef ref) async {
-    await RateService.instance.requestReview();
-    await ref.read(preferencesServiceProvider).setHasRated();
+  /// [PreferencesService.shouldShowRatePrompt]). Opens the store listing
+  /// for the current OS rather than the native review sheet - Play/Apple
+  /// silently drop that sheet once their quota is spent, which made this
+  /// row look dead. Marks it rated so the automatic prompt doesn't also nag.
+  Future<void> _rateApp(BuildContext context, WidgetRef ref) async {
+    if (AppConfig.storeListingUrl == null) {
+      await showMessageDialog(
+          context, 'Rating Pairoma is coming soon on this device.');
+      return;
+    }
+    final launched = await RateService.instance.openStoreListing();
+    if (launched) {
+      await ref.read(preferencesServiceProvider).setHasRated();
+    } else if (context.mounted) {
+      await showMessageDialog(context, "Couldn't open the store.",
+          isError: true);
+    }
   }
 
   Future<void> _sendFeedback(BuildContext context) async {
@@ -414,7 +425,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             SettingsRow(
                               label: 'Rate Pairoma',
                               trailing: _chevron(),
-                              onTap: () => _rateApp(ref),
+                              onTap: () => _rateApp(context, ref),
                             ),
                             SettingsRow(
                               label: 'Send Feedback',

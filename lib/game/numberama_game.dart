@@ -44,8 +44,7 @@ class NumberamaGame extends FlameGame {
   /// (both apply to Classic and Daily), plus - for Classic only - starting
   /// rows and auto-row speed. See [Difficulty]. Classic players pick their
   /// own tier on the home screen's difficulty picker; the Daily Challenge's
-  /// tier is fixed by the current 10-hour cycle instead (see
-  /// [Difficulty.forDate]).
+  /// tier is always [Difficulty.daily] instead.
   final Difficulty difficulty;
 
   /// Whether this is the Daily Challenge's Rush mode: a fixed, fully-filled

@@ -37,8 +37,8 @@ class GameplayScreen extends ConsumerStatefulWidget {
   final GameMode mode;
 
   /// The tier this round plays at - chosen by the player on Classic's
-  /// difficulty picker, or fixed by the calendar date for the Daily
-  /// Challenge (see [Difficulty.forDate]).
+  /// difficulty picker, or always [Difficulty.daily] for the Daily
+  /// Challenge.
   final Difficulty difficulty;
 
   /// Whether this round is today's Daily Challenge board rather than an
@@ -273,7 +273,7 @@ class _GameplayScreenState extends ConsumerState<GameplayScreen> {
                   children: [
                     _TopBar(
                       pillLabel: widget.isDaily
-                          ? 'Daily · ${widget.difficulty.label}'
+                          ? 'Daily'
                           : '${widget.mode.pillLabel} · ${widget.difficulty.label}',
                       onBack: _confirmExit,
                       onHelp: _showHowToPlay,

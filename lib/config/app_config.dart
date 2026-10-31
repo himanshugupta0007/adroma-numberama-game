@@ -17,4 +17,30 @@ class AppConfig {
   /// section is hidden from Settings.
   static bool get adsEnabled =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Google Play listing - what the "Rate Pairoma" settings row opens on
+  /// Android. Package ID is still `com.adroma.numberama` (pre-rename, kept
+  /// so the published listing stays the same app).
+  static const playStoreUrl =
+      'https://play.google.com/store/apps/details?id=com.adroma.numberama';
+
+  /// App Store listing - placeholder until the iOS launch. Fill in the real
+  /// URL (`https://apps.apple.com/app/id<APP_STORE_ID>?action=write-review`)
+  /// once App Store Connect assigns an ID; while it's empty, iOS shows a
+  /// "coming soon" message instead of opening a store page.
+  static const appStoreUrl = '';
+
+  /// The store listing for the OS this build is running on, or `null` when
+  /// there isn't one yet (iOS before launch, web, desktop).
+  static String? get storeListingUrl {
+    if (kIsWeb) return null;
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        return playStoreUrl;
+      case TargetPlatform.iOS:
+        return appStoreUrl.isEmpty ? null : appStoreUrl;
+      default:
+        return null;
+    }
+  }
 }

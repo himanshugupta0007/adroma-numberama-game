@@ -35,7 +35,7 @@ class GameState {
   final GamePhase phase;
 
   /// The tier this round is playing at, or `null` for the Daily Challenge -
-  /// which has its own difficulty-of-the-day (see [Difficulty.forDate]) but
+  /// which always plays at [Difficulty.daily] but
   /// must never feed XP/leveling (see [GameStateNotifier.registerPairCleared]).
   /// `null` here is exactly what gates that off, rather than a separate
   /// "isDaily" flag duplicating [SelectionManager.isDaily].

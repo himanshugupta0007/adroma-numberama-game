@@ -184,7 +184,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
 
       final text = widget.isDaily
           ? "I scored ${widget.dailyStars}/3 stars on today's Pairoma "
-              "Daily (${widget.difficulty.label})! Can you beat me?"
+              'Daily! Can you beat me?'
           : 'I scored ${widget.score} points in Pairoma! Can you beat me?';
 
       await SharePlus.instance.share(
@@ -605,8 +605,7 @@ class _ShareCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             isDaily
-                ? 'Pairoma Daily · ${dailySeedLabel(DateTime.now())} · '
-                    '${difficulty.label}'
+                ? 'Pairoma Daily · ${dailySeedLabel(DateTime.now())}'
                 : 'Pairoma #$classicRoundNumber',
             style: AppTextStyles.caption,
           ),

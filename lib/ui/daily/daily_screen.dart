@@ -16,10 +16,10 @@ import '../home/bottom_nav_bar.dart';
 import '../home/difficulty_style.dart';
 
 /// Daily challenge landing screen. The date, calendar-strip day markers
-/// (driven by [PreferencesService.hasEverPlayedDailyOn]), today's
-/// [Difficulty] tier, and the one-attempt-per-day gate are all real.
-/// Today's board itself is a real, timed Rush round (see [GameplayScreen])
-/// tuned to today's tier and seeded from [dailySeed], so every player sees
+/// (driven by [PreferencesService.hasEverPlayedDailyOn]) and the
+/// one-attempt-per-day gate are all real. Today's board itself is a real,
+/// timed Rush round (see [GameplayScreen]) at the fixed [Difficulty.daily]
+/// tier and seeded from [dailySeed], so every player sees
 /// the exact same tile layout, not just the same tier.
 class DailyScreen extends ConsumerWidget {
   const DailyScreen({super.key});
@@ -78,7 +78,7 @@ class DailyScreen extends ConsumerWidget {
     final now = DateTime.now();
     final todayIndex = now.weekday - 1; // 0=Mon .. 6=Sun
     final weekStart = now.subtract(Duration(days: todayIndex));
-    final difficulty = Difficulty.forDate(now);
+    const difficulty = Difficulty.daily;
     // Reset Progress (Settings) can wipe the streak/calendar history shown
     // below from outside this screen entirely - see
     // preferencesRevisionProvider's doc for why watching the service alone
@@ -255,33 +255,11 @@ class _BoardCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text("Today's board", style: AppTextStyles.display(14)),
-                  const SizedBox(height: 4),
-                  Text(dailySeedLabel(date),
-                      style: AppTextStyles.mono(10.5,
-                          weight: FontWeight.w600, color: AppColors.textLow)),
-                ],
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: chipColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(difficulty.label,
-                    style: AppTextStyles.mono(11,
-                        weight: FontWeight.w600, color: chipColor)),
-              ),
-            ],
-          ),
+          Text("Today's board", style: AppTextStyles.display(14)),
+          const SizedBox(height: 4),
+          Text(dailySeedLabel(date),
+              style: AppTextStyles.mono(10.5,
+                  weight: FontWeight.w600, color: AppColors.textLow)),
           const SizedBox(height: 18),
           // Real per-tier facts replace what used to be a purely
           // decorative filler grid - the icon badge is the only piece

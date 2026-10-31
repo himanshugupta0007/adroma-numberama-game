@@ -2,31 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:numberama/state/difficulty.dart';
 
 void main() {
-  group('Difficulty.forDate', () {
-    test('is deterministic - the same date always yields the same tier', () {
-      final date = DateTime.utc(2026, 7, 14);
-      expect(Difficulty.forDate(date), Difficulty.forDate(date));
-    });
-
-    test('stays the same within a single 10-hour cycle', () {
-      // Cycles are counted from the Unix epoch, not from midnight, so start
-      // at the real beginning of a cycle rather than at a calendar day.
-      final cycle = dailyCycleIndex(DateTime.utc(2026, 7, 14));
-      final start = DateTime.fromMillisecondsSinceEpoch(
-        cycle * dailyCycleDuration.inMilliseconds,
-        isUtc: true,
-      );
-      expect(Difficulty.forDate(start),
-          Difficulty.forDate(start.add(const Duration(hours: 9))));
-    });
-
-    test('changes once a 10-hour cycle boundary is crossed', () {
-      final start = DateTime.utc(2026, 7, 14);
-      final tiers = {
-        for (var i = 0; i < 3; i++)
-          Difficulty.forDate(start.add(dailyCycleDuration * i)),
-      };
-      expect(tiers, Difficulty.values.toSet());
+  group('Difficulty.daily', () {
+    test('the Daily Challenge is always Hard', () {
+      expect(Difficulty.daily, Difficulty.hard);
     });
   });
 

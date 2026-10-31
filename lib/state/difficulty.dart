@@ -20,10 +20,9 @@ DateTime dailyCycleUnlockTime(int cycle) =>
     ).toLocal();
 
 /// A difficulty tier, chosen by the player before a Classic round (see the
-/// home screen's difficulty picker) or fixed by the current [dailyCycleIndex]
-/// for the Daily Challenge (see [Difficulty.forDate]), so every player sees
-/// the same Daily tier within the same cycle, the same way everyone gets the
-/// same puzzle.
+/// home screen's difficulty picker). The Daily Challenge always plays at
+/// [Difficulty.daily] - one fixed tier rather than a per-cycle rotation, so
+/// the board only ever changes via [dailySeed], never in how hard it is.
 ///
 /// The Daily Challenge is a Rush round (see [rushPairDistanceRange]/
 /// [rushSumPairChance]/[rushDuration]), not Classic's rising stack -
@@ -105,11 +104,9 @@ enum Difficulty {
   /// harder mental math already making each pair slower to find.
   Duration get rushDuration => const Duration(seconds: 60);
 
-  /// Deterministic difficulty-of-the-cycle: every player sees the same tier
-  /// within the same [dailyCycleIndex] (wall-clock time, not calendar date),
-  /// and it rotates so consecutive cycles differ.
-  static Difficulty forDate(DateTime date) =>
-      Difficulty.values[dailyCycleIndex(date) % Difficulty.values.length];
+  /// The Daily Challenge's tier - always [hard]. Never shown to the player
+  /// (the Daily has no tier label), since there's nothing to choose.
+  static const daily = Difficulty.hard;
 }
 
 /// A per-cycle identifier shown alongside the daily board (e.g. "SEED

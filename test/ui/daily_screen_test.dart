@@ -82,13 +82,14 @@ Future<void> _openDaily(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-      "today's difficulty chip is real and the start button is enabled "
+      "today's board shows no tier label and the start button is enabled "
       'before playing', (tester) async {
     await _bootApp(tester);
     await _openDaily(tester);
 
-    final today = Difficulty.forDate(DateTime.now());
-    expect(find.text(today.label), findsOneWidget);
+    for (final tier in Difficulty.values) {
+      expect(find.text(tier.label), findsNothing);
+    }
     expect(find.text(dailySeedLabel(DateTime.now())), findsOneWidget);
     expect(find.widgetWithText(GradientButton, "Start today's board"),
         findsOneWidget);
