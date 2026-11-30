@@ -221,7 +221,10 @@ class AdService {
     _rewardedAd = null;
     _onRewardedAdClosed = onAdClosed;
     ad.show(
-      onUserEarnedReward: (_, __) => onUserEarnedReward(),
+      onUserEarnedReward: (_, __) {
+        AnalyticsService.instance.logAdWatched('rewarded');
+        onUserEarnedReward();
+      },
     );
     return true;
   }

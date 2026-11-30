@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:numberama/game/numberama_game.dart';
 import 'package:numberama/game/tile_component.dart';
 import 'package:numberama/main.dart';
+import 'package:numberama/state/analytics_service.dart';
 import 'package:numberama/state/game_state.dart';
 import 'package:numberama/state/preferences_service.dart';
 import 'package:numberama/ui/results/results_screen.dart';
@@ -211,6 +212,29 @@ void main() {
     await _openGameplay(tester, bestScore: 250);
 
     expect(find.text('250'), findsOneWidget);
+  });
+
+  testWidgets('logs game_start on entry and one game_over when the round ends',
+      (tester) async {
+    final events = <(String, Map<String, Object>)>[];
+    AnalyticsService.instance.debugOnLog = (n, p) => events.add((n, p));
+    addTearDown(() => AnalyticsService.instance.debugOnLog = null);
+
+    final (_, container) = await _openGameplay(tester);
+    expect(events.map((e) => e.$1), ['game_start']);
+    expect(events.single.$2,
+        {'mode': 'classic', 'difficulty': 'medium', 'is_daily': 0});
+
+    container.read(gameStateProvider.notifier).setPhase(GamePhase.lost);
+    await _pumpFrames(tester, frames: 40);
+    await _dismissRoundEnd(tester);
+
+    expect(events.map((e) => e.$1), ['game_start', 'game_over']);
+    final over = events.last.$2;
+    expect(over['won'], 0);
+    expect(over['is_daily'], 0);
+    expect(over['mode'], 'classic');
+    expect(over.keys, containsAll(['score', 'pairs', 'duration_sec']));
   });
 
   testWidgets(
