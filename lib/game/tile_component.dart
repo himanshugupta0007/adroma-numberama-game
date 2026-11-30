@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flame/components.dart';
 import 'package:flame/effects.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import 'power_up_effects.dart';
 
 /// Visual/interaction state of a tile. Purely presentational - whether a
 /// tile *should* be selected, cleared, etc. is decided by SelectionManager,
@@ -49,6 +51,20 @@ class TileComponent extends PositionComponent with TapCallbacks {
   static const _hintRingColor = AppColors.teal;
   static const _cornerRadiusFactor = 0.16;
 
+  /// Render-only power-up flourish state (see [playChargeAnimation]/
+  /// [playShatterAnimation]), applied around the tile's *center* in
+  /// [render]. Kept off the component's own [scale]/[angle] on purpose:
+  /// tiles are anchored top-left (layout positions assume it), so a real
+  /// [ScaleEffect] would shrink toward the corner instead of in place.
+  double _fxScale = 1;
+  double _fxAngle = 0;
+
+  /// 0-1 white-hot overlay - the moment the clear-row beam hits.
+  double _fxFlash = 0;
+
+  /// 0-1 teal halo behind the tile - the "charging" read before a clear.
+  double _fxGlow = 0;
+
   @override
   void render(Canvas canvas) {
     final rect = size.toRect();
@@ -56,6 +72,24 @@ class TileComponent extends PositionComponent with TapCallbacks {
       rect,
       Radius.circular(size.x * _cornerRadiusFactor),
     );
+
+    final hasFx = _fxScale != 1 || _fxAngle != 0;
+    if (hasFx) {
+      canvas.save();
+      canvas.translate(size.x / 2, size.y / 2);
+      canvas.rotate(_fxAngle);
+      canvas.scale(_fxScale);
+      canvas.translate(-size.x / 2, -size.y / 2);
+    }
+
+    if (_fxGlow > 0) {
+      canvas.drawRRect(
+        rrect.inflate(size.x * 0.06),
+        Paint()
+          ..color = AppColors.teal.withValues(alpha: 0.7 * _fxGlow)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, size.x * 0.12),
+      );
+    }
 
     final isSelected = visualState == TileVisualState.selected;
     final bgColor = isSelected ? _selectedColor : _idleColor;
@@ -85,6 +119,24 @@ class TileComponent extends PositionComponent with TapCallbacks {
       Vector2(size.x / 2, size.y / 2),
       anchor: Anchor.center,
     );
+
+    if (_fxGlow > 0) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = AppColors.teal.withValues(alpha: _fxGlow),
+      );
+    }
+    if (_fxFlash > 0) {
+      canvas.drawRRect(
+        rrect,
+        Paint()..color = AppColors.textHi.withValues(alpha: 0.9 * _fxFlash),
+      );
+    }
+
+    if (hasFx) canvas.restore();
   }
 
   @override
@@ -189,6 +241,87 @@ class TileComponent extends PositionComponent with TapCallbacks {
       ),
     );
     return completer.future;
+  }
+
+  /// Power-up beat 1 (clear row and shuffle): the tile lights up teal and
+  /// lifts a touch, "charging" before the beam/wave sweeps through. Marks it [TileVisualState.
+  /// clearing] straight away so it can't be tapped mid-sequence.
+  Future<void> playChargeAnimation() {
+    visualState = TileVisualState.clearing;
+    final tween = TweenComponent(
+      duration: 0.16,
+      curve: Curves.easeOut,
+      onUpdate: (t) {
+        _fxGlow = t;
+        _fxScale = 1 + 0.06 * t;
+      },
+    );
+    add(tween);
+    return tween.done;
+  }
+
+  /// Shuffle power-up, the moment the wave reaches this tile: a white-hot
+  /// flash, then one full spin with a pop, swapping to [newValue] at the
+  /// halfway point (mid-blur, so the change reads as part of the spin),
+  /// settling back to normal and to [restoreState] - whatever it was before
+  /// [playChargeAnimation] locked it.
+  Future<void> playShuffleSpin(
+    int newValue, {
+    required bool spinClockwise,
+    required TileVisualState restoreState,
+  }) {
+    _fxFlash = 1;
+    final direction = spinClockwise ? 1 : -1;
+    var swapped = false;
+    final tween = TweenComponent(
+      duration: 0.36,
+      onUpdate: (t) {
+        _fxAngle = direction * 2 * pi * Curves.easeInOutCubic.transform(t);
+        _fxScale = 1.06 + 0.2 * sin(pi * t) - 0.06 * t;
+        _fxFlash = (1 - t * 2.5).clamp(0.0, 1.0);
+        _fxGlow = 1 - Curves.easeIn.transform(t);
+        if (!swapped && t >= 0.5) {
+          swapped = true;
+          value = newValue;
+        }
+      },
+    );
+    add(tween);
+    return tween.done.then((_) {
+      value = newValue;
+      _fxAngle = 0;
+      _fxScale = 1;
+      _fxFlash = 0;
+      _fxGlow = 0;
+      visualState = restoreState;
+    });
+  }
+
+  /// Clear-row power-up, beat 2 - the moment the beam reaches this tile: a
+  /// white-hot flash and pop, then it spins down to nothing and removes
+  /// itself. [spinClockwise] alternates per column so the row doesn't all
+  /// twist the same way. The shard burst itself is spawned by the grid
+  /// (it outlives the tile).
+  Future<void> playShatterAnimation({required bool spinClockwise}) {
+    visualState = TileVisualState.clearing;
+    _fxFlash = 1;
+    final direction = spinClockwise ? 1 : -1;
+    final tween = TweenComponent(
+      duration: 0.24,
+      onUpdate: (t) {
+        if (t < 0.3) {
+          _fxScale = 1.06 + 0.18 * Curves.easeOut.transform(t / 0.3);
+        } else {
+          final k = Curves.easeIn.transform((t - 0.3) / 0.7);
+          _fxScale = 1.24 * (1 - k);
+          _fxAngle = direction * 0.8 * k;
+        }
+        _fxFlash = 1 - t;
+        _fxGlow = 1 - t;
+      },
+    );
+    add(tween);
+    return tween.done.then((_) => removeFromParent());
   }
 
   /// Plays the "invalid pair" shake animation. Resets to idle when done via
