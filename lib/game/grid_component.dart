@@ -6,6 +6,7 @@ import 'package:flame/effects.dart';
 import 'package:flutter/animation.dart';
 
 import '../theme/app_colors.dart';
+import 'power_up_effects.dart';
 import 'selection_manager.dart';
 import 'tile_component.dart';
 
@@ -168,7 +169,11 @@ class GridComponent extends PositionComponent with HasGameReference {
   /// Called after any change to row count (add or collapse) since a change
   /// in total rows shifts where *every* row's bottom-anchored slot is, not
   /// just the row that changed.
-  void _applyLayout({required bool animate}) {
+  void _applyLayout({
+    required bool animate,
+    double duration = 0.25,
+    Curve curve = Curves.easeOut,
+  }) {
     final totalRows = _grid.length;
     for (var row = 0; row < totalRows; row++) {
       for (var col = 0; col < _grid[row].length; col++) {
@@ -230,7 +235,7 @@ class GridComponent extends PositionComponent with HasGameReference {
         if (animate) {
           final effect = MoveEffect.to(
             target,
-            EffectController(duration: 0.25, curve: Curves.easeOut),
+            EffectController(duration: duration, curve: curve),
             onComplete: () => _pendingLayoutMoves.remove(tile),
           );
           _pendingLayoutMoves[tile] = effect;
@@ -523,18 +528,106 @@ class GridComponent extends PositionComponent with HasGameReference {
       ? const []
       : [for (final tile in _grid.last) if (tile != null) tile];
 
-  /// Clear-row power-up: removes every remaining tile in the bottom-most
-  /// row outright, no matching required, then reflows the rest of the
-  /// stack to fill the gap - the same reading-order collapse [removePair]
-  /// uses after a normal match.
-  void clearBottomRow() {
-    if (_grid.isEmpty) return;
-    final bottomRow = _grid.last;
-    for (var col = 0; col < bottomRow.length; col++) {
-      bottomRow[col]?.removeFromParent();
-      bottomRow[col] = null;
+  /// Clear-row power-up: removes [tiles] (the row captured by
+  /// [bottomRowTiles] when the power-up fired) outright, no matching
+  /// required, then reflows the rest of the stack to fill the gap - the
+  /// same reading-order collapse [removePair] uses after a normal match.
+  /// Takes the captured tiles rather than re-reading the bottom row,
+  /// because the clear animation runs long enough for the auto-row timer
+  /// to push a brand-new row underneath it in the meantime. [bouncy] lands
+  /// the stack with a bounce, the finishing beat of
+  /// [playClearRowEffect].
+  void clearTiles(List<TileComponent> tiles, {bool bouncy = false}) {
+    for (final tile in tiles) {
+      tile.removeFromParent();
+      _clearCell(tile);
     }
-    _collapse();
+    _grid.removeWhere((row) => row.every((tile) => tile == null));
+    _collapse(bouncy: bouncy);
+  }
+
+  /// Seconds the clear-row beam takes to cross the board.
+  static const double _beamSweepSeconds = 0.42;
+
+  /// The clear-row power-up's full flourish over [tiles] (the bottom row),
+  /// before [clearTiles] actually removes them: the row charges up teal, a
+  /// laser sweeps left to right shattering each tile into shards the
+  /// instant it reaches it, then the row flashes and the board rattles as
+  /// the hit lands. [onImpact] fires on that final hit (for haptics).
+  Future<void> playClearRowEffect(
+    List<TileComponent> tiles, {
+    VoidCallback? onImpact,
+  }) async {
+    if (tiles.isEmpty) return;
+    await Future.wait([for (final tile in tiles) tile.playChargeAnimation()]);
+    if (!isMounted) return;
+
+    final inset = (_cellSize - _tileSize) / 2;
+    final rowTop = tiles.first.position.y - inset;
+    final pending = [...tiles]
+      ..sort((a, b) => a.position.x.compareTo(b.position.x));
+    final shatters = <Future<void>>[];
+    var column = 0;
+
+    final beam = RowSweepBeam(
+      position: Vector2(0, rowTop),
+      size: Vector2(columns * _cellSize, _cellSize),
+      duration: _beamSweepSeconds,
+      onSweep: (x) {
+        while (pending.isNotEmpty &&
+            pending.first.position.x + _tileSize / 2 <= x) {
+          final tile = pending.removeAt(0);
+          add(shardBurst(
+            center: tile.position + Vector2.all(_tileSize / 2),
+            scale: _tileSize,
+            random: _random,
+          ));
+          shatters.add(
+              tile.playShatterAnimation(spinClockwise: column.isEven));
+          column++;
+        }
+      },
+    );
+    add(beam);
+    await beam.done;
+    // Anything the beam's last frame didn't quite reach (rounding) still
+    // goes out with it.
+    for (final tile in pending) {
+      shatters.add(tile.playShatterAnimation(spinClockwise: true));
+    }
+    if (!isMounted) return;
+
+    add(RowFlash(
+      position: Vector2(0, rowTop),
+      size: Vector2(columns * _cellSize, _cellSize),
+    ));
+    _shakeBoard();
+    onImpact?.call();
+    await Future.wait(shatters);
+  }
+
+  /// A short, decaying horizontal rattle of every tile (the boundary stays
+  /// put) - the offsets sum to zero, so the layer always lands back home.
+  void _shakeBoard() {
+    final amp = _cellSize * 0.09;
+    _tileLayer.add(SequenceEffect([
+      for (final dx in [0.7, -1.2, 0.9, -0.55, 0.15])
+        MoveEffect.by(Vector2(dx * amp, 0), EffectController(duration: 0.045)),
+    ]));
+  }
+
+  /// Hint power-up's extra flourish around [tile]: a teal ping ring plus a
+  /// sparkle burst, alongside its own pulse ([TileComponent.
+  /// playHintAnimation]).
+  void playHintBurst(TileComponent tile) {
+    final center = tile.position + Vector2.all(_tileSize / 2);
+    add(ShockwaveRing(
+      center: center,
+      startRadius: _tileSize * 0.45,
+      endRadius: _tileSize * 1.25,
+      strokeWidth: _tileSize * 0.06,
+    ));
+    add(sparkleBurst(center: center, scale: _tileSize, random: _random));
   }
 
   /// Delay between one tile starting its flip and the next - small enough
@@ -553,9 +646,13 @@ class GridComponent extends PositionComponent with HasGameReference {
   /// by [SelectionManager]'s shuffle power-up, which owns *what* counts as
   /// acceptable (i.e. "leaves a valid pair") - this method only owns the
   /// randomization/animation.
+  ///
+  /// With Reduce Motion off, the reveal is the full [_playShuffleWave]
+  /// flourish instead, and [onImpact] fires on its final beat (haptics).
   Future<void> shuffleTileValues({
     required bool Function(List<int> values) isAcceptable,
     int maxAttempts = 30,
+    VoidCallback? onImpact,
   }) async {
     final tiles = activeTiles;
     if (tiles.length < 2) return;
@@ -567,12 +664,104 @@ class GridComponent extends PositionComponent with HasGameReference {
       if (isAcceptable(candidate)) break;
     }
 
+    if (!selectionManager.reduceMotion) {
+      await _playShuffleWave(tiles, candidate, onImpact: onImpact);
+      return;
+    }
+
     Future<void> reveal(int i) async {
       if (i > 0) await Future<void>.delayed(_shuffleStagger * i);
       await tiles[i].playShuffleAnimation(candidate[i]);
     }
 
     await Future.wait([for (var i = 0; i < tiles.length; i++) reveal(i)]);
+  }
+
+  /// Seconds the shuffle wave takes to reach the board's farthest corner.
+  static const double _waveSweepSeconds = 0.5;
+
+  /// The shuffle power-up's flourish, built on the same beats as
+  /// [playClearRowEffect]: every tile charges up teal, an energy wave
+  /// expands from the board's center, and each tile flashes and spins a
+  /// full turn the instant the wavefront reaches it - landing on its new
+  /// number ([values], in [tiles] order) mid-spin, throwing off a few
+  /// sparkles - then the whole board pulses and rattles as it settles.
+  Future<void> _playShuffleWave(
+    List<TileComponent> tiles,
+    List<int> values, {
+    VoidCallback? onImpact,
+  }) async {
+    final restoreStates = [for (final tile in tiles) tile.visualState];
+    await Future.wait([for (final tile in tiles) tile.playChargeAnimation()]);
+    if (!isMounted) return;
+
+    // Centered on the tiles themselves, not the play-field - in Classic
+    // the stack sits at the bottom with empty rows above it, and a wave
+    // from the field's center would start out in empty space.
+    Vector2 centerOf(TileComponent tile) =>
+        tile.position + Vector2.all(_tileSize / 2);
+    final inset = (_cellSize - _tileSize) / 2;
+    final xs = [for (final tile in tiles) tile.position.x - inset];
+    final ys = [for (final tile in tiles) tile.position.y - inset];
+    final stackRect = Rect.fromLTRB(
+      xs.reduce(min),
+      ys.reduce(min),
+      xs.reduce(max) + _cellSize,
+      ys.reduce(max) + _cellSize,
+    );
+    final boardCenter =
+        Vector2(stackRect.center.dx, stackRect.center.dy);
+    final pending = [for (var i = 0; i < tiles.length; i++) i]..sort((a, b) =>
+        centerOf(tiles[a])
+            .distanceTo(boardCenter)
+            .compareTo(centerOf(tiles[b]).distanceTo(boardCenter)));
+    final spins = <Future<void>>[];
+
+    void spin(int i) {
+      final center = centerOf(tiles[i]);
+      add(sparkleBurst(
+          center: center, scale: _tileSize, random: _random, count: 5));
+      spins.add(tiles[i].playShuffleSpin(
+        values[i],
+        // Left half of the board spins one way, right half the other, so
+        // the wave reads as a swirl rather than every tile turning alike.
+        spinClockwise: center.x >= boardCenter.x,
+        restoreState: restoreStates[i],
+      ));
+    }
+
+    final farthest = pending.isEmpty
+        ? 0.0
+        : centerOf(tiles[pending.last]).distanceTo(boardCenter);
+    final wave = RadialSweep(
+      center: boardCenter,
+      endRadius: farthest + _cellSize * 0.6,
+      duration: _waveSweepSeconds,
+      thickness: max(2, _cellSize * 0.05),
+      onSweep: (radius) {
+        while (pending.isNotEmpty &&
+            centerOf(tiles[pending.first]).distanceTo(boardCenter) <= radius) {
+          spin(pending.removeAt(0));
+        }
+      },
+    );
+    add(wave);
+    await wave.done;
+    for (final i in [...pending]) {
+      spin(i);
+    }
+    if (!isMounted) return;
+
+    add(RowFlash(
+      position: Vector2(stackRect.left, stackRect.top),
+      size: Vector2(stackRect.width, stackRect.height),
+      color: AppColors.teal,
+      spread: _cellSize * 0.4,
+      intensity: 0.3,
+    ));
+    _shakeBoard();
+    onImpact?.call();
+    await Future.wait(spins);
   }
 
   /// Reflows every remaining tile into compact rows in reading order after
@@ -583,7 +772,7 @@ class GridComponent extends PositionComponent with HasGameReference {
   /// for why: an immediate top-up on every match would refund tiles almost
   /// as fast as they're cleared, making Classic's "clear every tile to win"
   /// condition practically unreachable through ordinary play).
-  void _collapse() {
+  void _collapse({bool bouncy = false}) {
     final remaining = <TileComponent>[
       for (final row in _grid)
         for (final tile in row)
@@ -597,6 +786,10 @@ class GridComponent extends PositionComponent with HasGameReference {
           <TileComponent?>[...remaining.skip(i).take(columns)],
       ]);
 
-    _applyLayout(animate: true);
+    if (bouncy) {
+      _applyLayout(animate: true, duration: 0.5, curve: Curves.bounceOut);
+    } else {
+      _applyLayout(animate: true);
+    }
   }
 }

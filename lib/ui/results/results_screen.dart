@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../config/app_config.dart';
 import '../../services/ad_service.dart';
 import '../../state/difficulty.dart';
 import '../../state/game_mode.dart';
@@ -19,6 +20,7 @@ import '../../widgets/gradient_button.dart';
 import '../../widgets/graph_paper_background.dart';
 import '../../widgets/max_width_box.dart';
 import '../../widgets/message_dialog.dart';
+import '../../widgets/rate_prompt_dialog.dart';
 import '../../widgets/wordmark_icon.dart';
 import '../achievement_toast.dart';
 import '../gameplay/gameplay_screen.dart';
@@ -46,6 +48,7 @@ class ResultsScreen extends ConsumerStatefulWidget {
     this.elapsed = Duration.zero,
     this.streakJustExtended = false,
     this.classicRoundNumber = 1,
+    this.showRatePrompt = false,
     this.attemptHistory = const [],
   });
 
@@ -91,6 +94,11 @@ class ResultsScreen extends ConsumerStatefulWidget {
   /// "Numberama #N".
   final int classicRoundNumber;
 
+  /// Whether this round hit an end-of-round review trigger (see
+  /// [PreferencesService.shouldShowRoundEndRatePrompt]) - decided once by
+  /// [GameplayScreen] when the round ended, alongside the round counters.
+  final bool showRatePrompt;
+
   /// One entry per pair attempt this round, in order - see
   /// [GameState.attemptHistory]. The share card's mosaic is built directly
   /// from this instead of a decorative placeholder.
@@ -115,7 +123,8 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
 
   bool _isSharing = false;
 
-  /// End-of-round popups (level-up, power-up reward, interstitial) are held
+  /// End-of-round popups (level-up, power-up reward, rate prompt or
+  /// interstitial) are held
   /// back until the results themselves have had a moment on screen, then
   /// shown one at a time with a short gap between each - landing all at
   /// once on arrival was overwhelming.
@@ -150,6 +159,14 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       await maybeShowPowerUpReward(context, ref);
     }
     await Future.delayed(_popupGap);
+    if (!mounted) return;
+    // A round that asks for a review skips its interstitial - an ad right
+    // after "Enjoying Pairoma?" would undercut the ask.
+    final prefs = ref.read(preferencesServiceProvider);
+    if (widget.showRatePrompt && !prefs.hasRated) {
+      await showRatePrompt(context, prefs);
+      return;
+    }
     _maybeShowInterstitial();
   }
 
@@ -182,10 +199,13 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       if (byteData == null) throw StateError('card not ready');
       final bytes = byteData.buffer.asUint8List();
 
+      final link = AppConfig.sharePlayStoreUrl(
+          widget.isDaily ? 'daily_score' : 'classic_score');
       final text = widget.isDaily
           ? "I scored ${widget.dailyStars}/3 stars on today's Pairoma "
-              'Daily! Can you beat me?'
-          : 'I scored ${widget.score} points in Pairoma! Can you beat me?';
+              'Daily! Can you beat me?\n$link'
+          : 'I scored ${widget.score} points in Pairoma! Can you beat me?'
+              '\n$link';
 
       await SharePlus.instance.share(
         ShareParams(
@@ -371,7 +391,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                           child: CircularProgressIndicator(
                                               strokeWidth: 2),
                                         )
-                                      : const Text('Share result'),
+                                      : const Text('Share score'),
                                 ),
                               ),
                             ],

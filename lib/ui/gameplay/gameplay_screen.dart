@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../game/numberama_game.dart';
 import '../../services/audio_service.dart';
 import '../../services/notification_service.dart';
+import '../../state/analytics_service.dart';
 import '../../state/difficulty.dart';
 import '../../state/game_mode.dart';
 import '../../state/game_state.dart';
@@ -76,12 +77,18 @@ class _GameplayScreenState extends ConsumerState<GameplayScreen> {
     final notifier = ref.read(gameStateProvider.notifier);
     // Captured once per round, same as difficulty/isDaily below - Flame's
     // game-object tree has no reachable Riverpod ref to read this live.
-    AudioService.instance.setEnabled(
-      ref.read(preferencesServiceProvider).soundEnabled,
-    );
+    final prefs = ref.read(preferencesServiceProvider);
+    AudioService.instance.setEnabled(prefs.soundEnabled);
     _game = NumberamaGame(
       gameStateNotifier: notifier,
       difficulty: widget.difficulty,
+      isDaily: widget.isDaily,
+      reduceMotion: prefs.reduceMotionEnabled,
+      hapticsEnabled: prefs.hapticsEnabled,
+    );
+    AnalyticsService.instance.logGameStart(
+      mode: widget.mode.name,
+      difficulty: widget.difficulty.name,
       isDaily: widget.isDaily,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowHowToPlay());
@@ -151,10 +158,36 @@ class _GameplayScreenState extends ConsumerState<GameplayScreen> {
       }
     }
     final dailyStars = widget.isDaily ? _starsForDaily(bestCombo, won: won) : 0;
+
+    final analytics = AnalyticsService.instance;
+    analytics.logGameOver(
+      mode: widget.mode.name,
+      difficulty: widget.difficulty.name,
+      isDaily: widget.isDaily,
+      won: won,
+      score: score,
+      pairs: pairs,
+      bestCombo: bestCombo,
+      elapsed: elapsed,
+    );
+    if (widget.isDaily) {
+      analytics.logDailyChallengePlayed(
+        streak: prefs.currentStreak,
+        score: score,
+        won: won,
+        stars: dailyStars,
+      );
+    }
     // Classic has no daily puzzle index of its own - this stands in for
     // the results screen's Wordle-style "Numberama #N" share text.
     final classicRoundNumber =
         widget.isDaily ? 0 : prefs.registerClassicRoundPlayed();
+    final showRatePrompt = prefs.shouldShowRoundEndRatePrompt(
+      isDaily: widget.isDaily,
+      roundNumber: widget.isDaily
+          ? prefs.registerDailyRoundPlayed()
+          : classicRoundNumber,
+    );
 
     setState(() {
       _roundEnd = won
@@ -182,6 +215,7 @@ class _GameplayScreenState extends ConsumerState<GameplayScreen> {
             elapsed: elapsed,
             streakJustExtended: streakJustExtended,
             classicRoundNumber: classicRoundNumber,
+            showRatePrompt: showRatePrompt,
             attemptHistory: state.attemptHistory,
           ),
         ),

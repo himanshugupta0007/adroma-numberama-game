@@ -24,6 +24,8 @@ class NumberamaGame extends FlameGame {
     required this.gameStateNotifier,
     this.difficulty = Difficulty.medium,
     this.isDaily = false,
+    bool reduceMotion = false,
+    bool hapticsEnabled = false,
     Random? random,
     double? autoRowIntervalSeconds,
     Duration? rushDuration,
@@ -36,6 +38,8 @@ class NumberamaGame extends FlameGame {
         selectionManager = SelectionManager(
           gameStateNotifier: gameStateNotifier,
           isDaily: isDaily,
+          reduceMotion: reduceMotion,
+          hapticsEnabled: hapticsEnabled,
         );
 
   final GameStateNotifier gameStateNotifier;

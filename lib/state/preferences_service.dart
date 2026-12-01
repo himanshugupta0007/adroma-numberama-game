@@ -88,6 +88,7 @@ class PreferencesService {
   static const _lastDailyPlayedCycleKey = 'last_daily_played_cycle';
   static const _currentStreakKey = 'current_streak';
   static const _classicRoundsPlayedKey = 'classic_rounds_played';
+  static const _dailyRoundsPlayedKey = 'daily_rounds_played';
   static const _soundEnabledKey = 'sound_enabled';
   static const _hapticsEnabledKey = 'haptics_enabled';
   static const _dailyReminderEnabledKey = 'daily_reminder_enabled';
@@ -288,6 +289,19 @@ class PreferencesService {
     return next;
   }
 
+  /// Total Daily Challenge rounds finished (win or loss), `0` if none yet -
+  /// one per cycle played, unlike [_dailyPlayedHistory]'s one-per-calendar
+  /// day. Drives the Daily side of [shouldShowRoundEndRatePrompt].
+  int get dailyRoundsPlayed => (_box.get(_dailyRoundsPlayedKey) as int?) ?? 0;
+
+  /// Records another Daily round as finished and returns the new count -
+  /// same pattern as [registerClassicRoundPlayed].
+  int registerDailyRoundPlayed() {
+    final next = dailyRoundsPlayed + 1;
+    _box.put(_dailyRoundsPlayedKey, next);
+    return next;
+  }
+
   /// A calendar-day key (not wall-clock time) - two calls on the same date
   /// always compare equal regardless of what time of day each was made.
   String _dateKey(DateTime date) =>
@@ -369,6 +383,28 @@ class PreferencesService {
         .difference(DateTime(last.year, last.month, last.day))
         .inDays;
     return elapsedDays >= 4;
+  }
+
+  /// Daily rounds finished before the end-of-round prompt asks, once.
+  static const dailyRatePromptRound = 5;
+
+  /// Classic rounds between end-of-round prompts - every Nth round.
+  static const classicRatePromptInterval = 5;
+
+  /// Whether the results screen should show the "Rate Numberama" prompt for
+  /// the round that just ended - [roundNumber] is that round's 1-based
+  /// count from [registerDailyRoundPlayed]/[registerClassicRoundPlayed].
+  /// Daily asks once, on the [dailyRatePromptRound]th finished round;
+  /// Classic asks on every [classicRatePromptInterval]th. Independent of
+  /// [shouldShowRatePrompt]'s app-open cadence, and never once [hasRated].
+  bool shouldShowRoundEndRatePrompt({
+    required bool isDaily,
+    required int roundNumber,
+  }) {
+    if (hasRated || roundNumber <= 0) return false;
+    return isDaily
+        ? roundNumber == dailyRatePromptRound
+        : roundNumber % classicRatePromptInterval == 0;
   }
 
   /// Whether the "Remove Ads" IAP has been bought - `false` until that

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../services/audio_service.dart';
 import '../state/game_state.dart';
@@ -10,7 +13,12 @@ import 'tile_component.dart';
 /// animations, and reports outcomes to [GameStateNotifier]. Tile and grid
 /// components stay dumb; this class is where "business logic" lives.
 class SelectionManager {
-  SelectionManager({required this.gameStateNotifier, this.isDaily = false});
+  SelectionManager({
+    required this.gameStateNotifier,
+    this.isDaily = false,
+    this.reduceMotion = false,
+    this.hapticsEnabled = false,
+  });
 
   final GameStateNotifier gameStateNotifier;
 
@@ -18,6 +26,20 @@ class SelectionManager {
   /// with no rising stack, so being stuck isn't itself a loss condition
   /// (only running out of time is) - see [_handleValidPair].
   final bool isDaily;
+
+  /// The player's Reduce Motion setting, captured once per round - swaps
+  /// the power-up flourishes (beam, shards, shockwaves, board shake) for
+  /// their plain originals.
+  final bool reduceMotion;
+
+  /// The player's Haptics setting, captured once per round. Off by default
+  /// so tests never reach for the platform channel.
+  final bool hapticsEnabled;
+
+  void _haptic(Future<void> Function() feedback) {
+    if (!hapticsEnabled) return;
+    unawaited(feedback().catchError((Object _) {}));
+  }
 
   /// Points awarded per valid pair.
   static const int _pointsPerPair = 10;
@@ -137,9 +159,17 @@ class SelectionManager {
     if (tiles.isEmpty) return;
 
     AudioService.instance.playPowerUp();
-    await Future.wait([for (final tile in tiles) tile.playClearAnimation()]);
+    _haptic(HapticFeedback.mediumImpact);
+    if (reduceMotion) {
+      await Future.wait([for (final tile in tiles) tile.playClearAnimation()]);
+    } else {
+      await grid.playClearRowEffect(
+        tiles,
+        onImpact: () => _haptic(HapticFeedback.heavyImpact),
+      );
+    }
 
-    grid.clearBottomRow();
+    grid.clearTiles(tiles, bouncy: !reduceMotion);
     await _resolveAfterRemoval();
   }
 
@@ -150,7 +180,11 @@ class SelectionManager {
   /// would make the power-up actively hurt the player.
   Future<void> shuffle() {
     AudioService.instance.playPowerUp();
-    return grid.shuffleTileValues(isAcceptable: _hasValidPairAmong);
+    _haptic(HapticFeedback.lightImpact);
+    return grid.shuffleTileValues(
+      isAcceptable: _hasValidPairAmong,
+      onImpact: () => _haptic(HapticFeedback.mediumImpact),
+    );
   }
 
   /// Hint power-up: finds the first valid pair among the tiles currently on
@@ -164,6 +198,12 @@ class SelectionManager {
       for (var j = i + 1; j < tiles.length; j++) {
         if (_isValidPair(tiles[i].value, tiles[j].value)) {
           AudioService.instance.playPowerUp();
+          _haptic(HapticFeedback.selectionClick);
+          if (!reduceMotion) {
+            grid
+              ..playHintBurst(tiles[i])
+              ..playHintBurst(tiles[j]);
+          }
           await Future.wait([
             tiles[i].playHintAnimation(),
             tiles[j].playHintAnimation(),

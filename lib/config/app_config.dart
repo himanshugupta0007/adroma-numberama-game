@@ -24,6 +24,20 @@ class AppConfig {
   static const playStoreUrl =
       'https://play.google.com/store/apps/details?id=com.adroma.numberama';
 
+  /// [playStoreUrl] tagged with a Play install referrer, so installs from a
+  /// shared link show up per [source] in Play Console's acquisition reports
+  /// (utm_source=pairoma_app, utm_medium=share, utm_campaign=[source]).
+  /// Always the Play link, whatever OS the sharer is on - the recipient's
+  /// OS is unknown, and Android is the only live store until iOS launches.
+  static String sharePlayStoreUrl(String source) {
+    final referrer = Uri(queryParameters: {
+      'utm_source': 'pairoma_app',
+      'utm_medium': 'share',
+      'utm_campaign': source,
+    }).query;
+    return '$playStoreUrl&referrer=${Uri.encodeComponent(referrer)}';
+  }
+
   /// App Store listing - placeholder until the iOS launch. Fill in the real
   /// URL (`https://apps.apple.com/app/id<APP_STORE_ID>?action=write-review`)
   /// once App Store Connect assigns an ID; while it's empty, iOS shows a
